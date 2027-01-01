@@ -1,10 +1,15 @@
 const CLAUDE_URL = "https://api.anthropic.com/v1/messages";
 const MAX_BODY_CHARS = 8_000_000;
 
+export function screenshotPromptYear(now: Date = new Date()): number {
+  return now.getFullYear();
+}
+
 export async function analyzeTransaction(
   request: Request,
   apiKey: string | undefined,
   fetchImpl: typeof fetch = fetch,
+  now: Date = new Date(),
 ): Promise<Response> {
   if (request.method !== "POST") {
     return jsonResult({ error: "Method not allowed" }, 405);
@@ -60,8 +65,8 @@ Rules:
 - Extract EVERY transaction you see
 - "store" should be the merchant name or transaction description
 - "amount" must be a positive number (e.g., 5.39, not -5.39)
-- "date" in YYYY-MM-DD format - ALWAYS use 2026 as the year unless a different year is explicitly shown
-- If only month and day are visible, use 2026 as the year
+- "date" in YYYY-MM-DD format - ALWAYS use ${screenshotPromptYear(now)} as the year unless a different year is explicitly shown
+- If only month and day are visible, use ${screenshotPromptYear(now)} as the year
 - Return ONLY the JSON array, no other text`,
               },
             ],
