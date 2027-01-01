@@ -1477,6 +1477,62 @@
             return defaultEntryDate(options.viewedYear, options.viewedMonth, options.now);
         }
         /* entry-date:end */
+
+        /* month-range:start */
+        // The monthly budget picker used to list only the current calendar year.
+        // Keep every 2026 month, include earlier months that already have data,
+        // and always extend through December of next year so January 2027 stays selectable.
+        var MONTH_RANGE_BASELINE_YEAR = 2026;
+
+        function monthKeyFromParts(year, monthIndex) {
+            return year + '-' + String(monthIndex + 1).padStart(2, '0');
+        }
+
+        function collectLedgerDates(ledgers) {
+            const dates = [];
+            (ledgers || []).forEach(function (list) {
+                (list || []).forEach(function (entry) {
+                    if (entry && typeof entry.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+                        dates.push(entry.date);
+                    }
+                });
+            });
+            return dates;
+        }
+
+        function buildMonthKeys(options) {
+            const now = (options && options.now) || new Date();
+            const dates = (options && options.dates) || [];
+            const baselineYear = (options && options.baselineYear) || MONTH_RANGE_BASELINE_YEAR;
+
+            let startYear = baselineYear;
+            let startMonth = 0;
+            dates.forEach(function (date) {
+                const year = Number(date.slice(0, 4));
+                const month = Number(date.slice(5, 7)) - 1;
+                if (!year || month < 0 || month > 11) return;
+                if (year < startYear || (year === startYear && month < startMonth)) {
+                    startYear = year;
+                    startMonth = month;
+                }
+            });
+
+            const endYear = now.getFullYear() + 1;
+            const endMonth = 11;
+            const keys = [];
+            let year = startYear;
+            let month = startMonth;
+            while (year < endYear || (year === endYear && month <= endMonth)) {
+                keys.push(monthKeyFromParts(year, month));
+                month += 1;
+                if (month > 11) {
+                    month = 0;
+                    year += 1;
+                }
+            }
+            return keys;
+        }
+        /* month-range:end */
         let currentFilter = 'all';
         let amountFilterAmount = null;
         let currentSortOrder = 'date_desc';
@@ -3233,11 +3289,7 @@
             const freeMoneyStats = calculateFreeMoneyBalance();
             const fondoStats = calculateFondoBalance();
             
-            // Populate monthly budget selector only if empty (first time)
-            const selector = document.getElementById('monthly-budget-selector');
-            if (!selector || selector.options.length === 0) {
-                populateMonthlyBudgetSelector();
-            }
+            populateMonthlyBudgetSelector();
             
             // Update monthly budget display (this will also update the total balance)
             updateMonthlyBudgetDisplay();
@@ -3250,33 +3302,44 @@
             updateCheckingList();
         }
 
-        // Populate the monthly budget dropdown with all 12 months
+        // Populate the monthly budget dropdown from 2026 (or earlier data) through next year
         function populateMonthlyBudgetSelector() {
             const selector = document.getElementById('monthly-budget-selector');
-            
-            // Get current date
+            if (!selector) return;
+
             const now = new Date();
-            const currentYear = now.getFullYear();
-            const currentMonth = now.getMonth(); // 0-11
-            
-            // Generate all 12 months for current year
-            const months = [];
-            for (let i = 0; i < 12; i++) {
-                const monthKey = `${currentYear}-${String(i + 1).padStart(2, '0')}`;
-                months.push(monthKey);
+            const months = buildMonthKeys({
+                now: now,
+                dates: collectLedgerDates([
+                    transactions,
+                    checkingTransactions,
+                    freeMoneyTransactions,
+                    fondoTransactions
+                ])
+            });
+            const previous = selector.value;
+            const sameMonths = selector.options.length === months.length &&
+                months.every(function (monthKey, index) {
+                    return selector.options[index] && selector.options[index].value === monthKey;
+                });
+
+            if (!sameMonths) {
+                selector.innerHTML = months.map(monthKey => {
+                    const [year, month] = monthKey.split('-');
+                    const date = new Date(year, month - 1, 1);
+                    const monthName = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+                    return `<option value="${monthKey}">${monthName}</option>`;
+                }).join('');
             }
-            
-            // Clear and populate selector
-            selector.innerHTML = months.map(monthKey => {
-                const [year, month] = monthKey.split('-');
-                const date = new Date(year, month - 1, 1);
-                const monthName = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-                return `<option value="${monthKey}">${monthName}</option>`;
-            }).join('');
-            
-            // Set the current month as selected
-            const currentMonthKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
-            selector.value = currentMonthKey;
+
+            const currentMonthKey = monthKeyFromParts(now.getFullYear(), now.getMonth());
+            if (previous && months.indexOf(previous) !== -1) {
+                selector.value = previous;
+            } else if (months.indexOf(currentMonthKey) !== -1) {
+                selector.value = currentMonthKey;
+            } else if (months.length > 0) {
+                selector.value = months[months.length - 1];
+            }
         }
 
         // Calculate monthly budget balance for selected month
